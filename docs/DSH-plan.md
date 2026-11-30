@@ -1,485 +1,532 @@
-# DSH Plan — Native Engineer 产研测运能力建设规划
+# Native Engineer · DSH 插件设计方案
 
-> **状态：** 设计与建设计划（V1.0）  
-> **所属项目：** [native-engineer](https://github.com/gen-native-engineer/native-engineer)  
-> **目标：** 基于 DeepSeek Harness（DSH）建设四个可安装、可复用、可评测的工程角色插件，并支持 Codex 插件或适配器。  
-> **实践项目：** [inventory-core](https://github.com/gen-native-engineer/inventory-core)、[inventory-simulation](https://github.com/gen-native-engineer/inventory-simulation)
+> Version 3.0 · 目标架构设计  
+> 宿主：DeepSeek Harness（DSH）  
+> 仓库：`gen-native-engineer/native-engineer`  
+> 核心定位：面向 AI Native 软件工程的产、研、测、运一体化团队插件
 
-## 1. 建设目标与范围
+## 1. 设计目标
 
-Native Engineer 的研发侧不重新实现通用 Agent Harness，而是在 DSH 的基础上沉淀软件工程知识、角色技能、工具和研发流程，使工程师能够借助 AI 完成从需求探索到发布运营的完整生命周期。
+Native Engineer 是安装在 DSH 上的通用软件工程插件。用户通过一个团队入口描述需求，由插件组织产品、研发、测试和运维角色协同完成交付。用户也可以指定某个角色独立处理任务。
 
-本计划仅覆盖四个软件工程角色：产品经理、研发工程师、测试工程师、运维工程师。采销、库管、门店店长等 Python LangChain 业务角色不属于本文建设范围。两类角色可以共享业务知识和受控 MCP 工具。
+Inventory Core、Inventory Simulation 是插件的实践项目，不是插件的内置业务领域。库存、订补货等领域知识及专用工具应通过项目配置加载。
 
-| 角色插件 | 核心责任 | 主要交付物 |
-| --- | --- | --- |
-| `product-manager` | 定义正确的问题与产品 | 需求分析、PRD、原型、验收标准 |
-| `developer` | 实现可靠的技术方案 | 技术方案、代码、迁移脚本、PR |
-| `qa-engineer` | 独立验证需求与质量 | 测试分析、用例、自动化代码、测试报告 |
-| `devops-engineer` | 可靠交付与持续运营 | 部署方案、发布记录、监控、故障复盘 |
+### 1.1 核心原则
 
-### 1.1 工程原则
+- **一个插件，四个角色**：统一安装、配置、升级，不为每个角色重复建设运行框架。
+- **复用宿主**：模型、会话、文件工具、终端、上下文压缩、任务运行等优先复用 DSH。
+- **Skill First**：Skill 描述岗位如何工作；代码实现状态、派发、校验和审计等确定性机制。
+- **按需自动化**：支持单角色工作、阶段推进、完整流程；不强迫所有任务执行完整流水线。
+- **证据驱动**：测试通过、构建成功和发布成功必须有真实执行证据，不能由 Agent 自行声明。
+- **最小权限**：流程门禁不等于权限系统。工具授权由可信执行边界控制。
 
-- **Skill 优先，插件负责组织能力。** 能通过文档、模板、脚本和现有工具解决的问题，不重复开发运行时。
-- **角色边界明确。** 研发自测不能代替独立 QA 验证；AI 的自评不能代替真实执行证据。
-- **业务规则以需求和已确认知识为依据。** 不将现有代码行为自动视为正确需求。
-- **以交付物衔接角色。** 每次交接记录版本、输入、产出、未决问题及验收标准。
-- **权限最小化。** 密钥、生产数据、发布权限与个人开发环境隔离；未经授权不得连接或修改真实测试库、生产库。
-- **通用能力与项目知识分离。** 四个插件不能依赖 inventory 项目特有的表名、目录、技术栈或业务规则才能运行。
+### 1.2 建设范围
 
-## 2. 总体架构
+Native Engineer 是一个 DSH Bundle，包含团队协调器、四个岗位预设、岗位 Skills、项目知识接入、工程流程服务及 Web 客户端扩展。Python LangChain 业务角色属于独立业务 Agent 服务，不纳入本插件。
+
+## 2. 插件定义
+
+| 对象 | 设计名称 |
+|---|---|
+| 展示名称 | **Native Engineer** |
+| Bundle/package | `@local/native-engineer` |
+| 插件目录 | `plugins/native-engineer` |
+| 团队预设 | `native-engineer` |
+| 产品预设 | `ne-product` |
+| 研发预设 | `ne-developer` |
+| 测试预设 | `ne-qa` |
+| 运维预设 | `ne-devops` |
+| Skill 前缀 | `ne-` |
+| 项目运行数据目录 | `.native-engineer/` |
+
+包名为本地开发约定。发布前确定正式 scope 与宿主版本范围。
+
+## 3. 总体架构
 
 ```mermaid
 flowchart TB
-    H[Human Engineer] --> DSH[DSH Runtime]
-    subgraph R[四个角色插件]
-        PM[Product Manager]
-        DEV[Developer]
-        QA[QA Engineer]
-        OPS[DevOps Engineer]
-    end
-    DSH --> R
-    R --> S[Role Skills / Shared Skills]
-    R --> W[Workflow / Handoff / Quality Gates]
-    S --> K[Knowledge Base]
-    S --> T[Native Tools / MCP]
-    W --> E[Evaluation / Trace / Artifacts]
-    DSH --> C[Codex Adapter / Plugin Compatibility]
-    C --> T
-    T --> G[Git / Terminal / Browser / CI / Logs]
-    G --> I[inventory-core]
-    G --> J[inventory-simulation]
+    U[用户 / DSH GUI] --> T[Native Engineer Team]
+    T --> W[工作流与任务派发]
+    W --> P[产品 Agent]
+    W --> D[研发 Agent]
+    W --> Q[测试 Agent]
+    W --> O[运维 Agent]
+    P --> C[角色 Skills / 项目知识 / 授权工具]
+    D --> C
+    Q --> C
+    O --> C
+    W --> G[流程门禁 / 需求状态 / 审计]
+    C --> H[DSH Runtime]
+    T --> H
+    W --> H
+    H --> R[项目仓库与开发环境]
+    D -. 原生 Provider .-> X[Codex]
 ```
 
-### 2.1 能力层级
+| 层 | 职责 | 建设方式 |
+|---|---|---|
+| 交互层 | 团队入口、角色会话、需求看板、审批 | 扩展 DSH GUI，不重复开发聊天页面 |
+| 角色层 | Team 协调 + 四个岗位预设 | Persona、Skill 可见性、工具授权 |
+| 工程能力层 | Workflow、Gate、Dispatch、Knowledge、MCP、Evidence | 插件代码与 Skill 协作 |
+| 宿主层 | LLM、会话、工具执行、工作区、压缩 | 复用 DSH |
 
-| 层级 | 定位 | 建设内容 |
-| --- | --- | --- |
-| Harness | 通用执行环境 | 复用 DSH 的 Agent、会话、工具调用与扩展能力 |
-| Role Plugin | 角色入口与能力注册 | 角色配置、Skill 发现、工作流入口、权限策略、项目绑定 |
-| Skill | 可复用的岗位 SOP | 触发条件、执行步骤、输入输出、检查项、模板、示例 |
-| Knowledge | 可检索的事实与经验 | 业务文档、架构、需求、规则、历史缺陷与规范 |
-| Tool / MCP | 执行或查询能力 | Git、代码搜索、终端、浏览器、API、日志、CI 等 |
-| Workflow | 跨角色协作 | 状态流转、交付物引用、阻塞处理、人工门禁 |
-| Evaluation | 持续评测 | 固定任务、断言、执行证据、权限测试、模型回归 |
+### 3.1 概念边界
 
-## 3. 四个角色 Skill 建设清单
+| 概念 | 定义 | 示例 |
+|---|---|---|
+| Role | 谁负责、能做什么、何时交付 | 测试 Agent |
+| Skill | 如何完成某项专业工作 | 测试分析、接口测试 |
+| Tool / MCP | 实际执行动作并返回结果 | 执行测试命令、查询日志 |
+| Workflow | 何时把任务交给谁 | 需求→方案→开发→测试→发布 |
+| Gate | 确定性地校验是否允许推进 | 测试报告与当前代码版本一致 |
+| Knowledge | 项目事实和可复用知识 | PRD、API、业务规则、历史缺陷 |
 
-优先级：**P0** = 首条端到端研发闭环必需；**P1** = 第二阶段增强；**P2** = 高级能力。全部为待建设项，不代表已实现。
+**不把流程控制写进每个 Skill，不把业务规则硬编码到角色预设，不用 Prompt 代替权限与状态校验。**
 
-每张表中的 Skill ID 同时作为建议目录名；实际名称可按 DSH/Codex 的命名限制适配。
+## 4. 团队入口与四个角色
 
-### 3.1 产品经理插件 — `product-manager`
+### 4.1 Agent 预设
 
-**目标：** 将模糊业务问题转化为可开发、可测试、有明确价值的产品需求。
+| ID | 显示名称 | 主要职责 | 特殊工具 |
+|---|---|---|---|
+| `native-engineer` | Native Engineer | 识别用户意图、分派、检查门禁、协调返工 | `workflow_gate`（只读）、`role_dispatch`、`auto_workflow` |
+| `ne-product` | 产品经理 | 需求、范围、业务规则、验收标准 | `workflow_gate`（对应阶段） |
+| `ne-developer` | 研发工程师 | 技术方案、实现、单元测试、修复 | `workflow_gate`（对应阶段） |
+| `ne-qa` | 测试工程师 | 风险分析、测试设计、执行、质量结论 | `workflow_gate`（对应阶段） |
+| `ne-devops` | 运维工程师 | 部署准备、发布、监控、故障处理 | `workflow_gate`（对应阶段） |
 
-| 状态 | 优先级 | Skill ID | 能力与执行内容 | 标准产出 |
-| --- | --- | --- | --- | --- |
-| ☐ | P0 | `requirement-discovery` | 探索业务目标、用户角色、现状、痛点、变更范围；通过知识库、服务端及前端走查识别信息缺口；区分事实、假设与待确认项 | `requirement-discovery.md` |
-| ☐ | P0 | `business-analysis` | 梳理业务流程、对象关系、状态流转、规则、异常与上下游影响 | `business-analysis.md` |
-| ☐ | P0 | `prd-design` | 定义目标、范围、非目标、功能需求、业务规则、交互要求、边界及非功能需求 | `PRD.md` |
-| ☐ | P0 | `acceptance-criteria` | 将每条需求拆成有唯一 ID、可执行、可观察的验收标准，覆盖正常及异常路径 | `acceptance-criteria.md` |
-| ☐ | P0 | `requirement-review` | 组织需求评审，检查歧义、矛盾、缺失场景、可行性和可测性；输出是否具备研发条件 | `requirement-review.md` |
-| ☐ | P1 | `prototype-design` | 生成低/中保真 HTML 原型、页面结构、核心操作、加载/空/错误状态；必要时通过浏览器验证 | `prototype.html` + 页面说明 |
-| ☐ | P1 | `user-journey` | 分析用户任务、关键路径、交互流程、角色权限与操作成本 | `user-journey.md` |
-| ☐ | P1 | `requirement-change` | 对比需求版本、分析影响范围、更新验收标准、记录变更与评审结果 | `change-impact.md` |
-| ☐ | P1 | `product-backlog` | 拆分 Epic / Story、排序优先级、定义 MVP 与迭代范围 | `backlog.md` |
-| ☐ | P2 | `product-analysis` | 根据真实反馈和经营指标分析需求价值、发现改进机会、设计对照实验 | `product-analysis.md` |
+Team 是协调器，不是第五个专业岗位。默认选中 `native-engineer`，四角色仍由宿主子会话承载。第一版只允许 Team 向四个角色派发任务，派发白名单缺失时失败关闭，限制子 Agent 不再派发。深度限制以宿主支持的策略配置为准。
 
-**重点 Skill：`requirement-discovery`**
+### 4.2 三种工作模式
 
-- 输入：原始需求、业务知识、项目范围、已有页面或代码（可选）。
-- 步骤：明确目标 → 梳理现状 → 确认变更点 → 区分服务端/前端影响 → 补齐异常与边界 → 列出待确认问题。
-- 验收：业务目标、用户、影响范围、需求规则、非目标明确；所有关键歧义已确认或标记阻塞；不编造不存在的接口和业务规则。
+| 模式 | 用途 | 是否推进正式需求状态 |
+|---|---|---|
+| Role | 单角色任务，例如写测试方案、分析日志 | 默认否；显式关联需求与阶段后才允许提交 |
+| Stage | 完成指定需求的当前阶段 | 是，门禁通过后推进一阶段 |
+| Pipeline | 跨角色自动协作 | 是，受阶段边界、门禁、审批与轮次限制 |
 
-**插件专属能力：** 需求工作台、需求 ID 与版本管理、PRD/原型模板、验收标准映射、需求评审入口、变更影响提示；原型文件可预览。V1 可先用命令入口 + Markdown 交付物，Web 面板后置。
+Team 应从用户意图识别模式；普通问答、学习咨询和单次分析不创建正式流水线。发布、删除或其他高风险操作不因自动模式而获得授权。
 
-### 3.2 研发工程师插件 — `developer`
+## 5. 四角色 Skill 体系
 
-**目标：** 基于已确认需求完成架构设计、编码、自测和可审查的代码交付。
+规划 **20 个核心岗位 Skill**（每角色 5 个）。一个 Skill 对应一类可独立验收的专业任务。细分场景优先作为 Skill 的 references、模板、脚本或检查项，而不是不断新增同义 Skill。
 
-| 状态 | 优先级 | Skill ID | 能力与执行内容 | 标准产出 |
-| --- | --- | --- | --- | --- |
-| ☐ | P0 | `codebase-exploration` | 分析目录、依赖、调用链、数据流、运行方式、已有测试；定位变更入口 | `codebase-analysis.md` |
-| ☐ | P0 | `technical-design` | 设计模块、接口、数据模型、算法、异常、兼容性、灰度与回滚方案；比较可选方案 | `technical-design.md` |
-| ☐ | P0 | `implementation-plan` | 拆分任务、明确修改文件与依赖、定义每个任务的验收方式 | `implementation-plan.md` |
-| ☐ | P0 | `feature-implementation` | 在独立分支或 worktree 中按任务实现功能；保持变更范围、处理错误、同步文档 | 代码 Diff + 实现记录 |
-| ☐ | P0 | `unit-test` | 为核心业务逻辑补充单元测试、边界测试和必要的 Mock；运行构建与测试 | 单测代码 + 执行结果 |
-| ☐ | P0 | `code-review` | 检查正确性、可维护性、兼容性、安全、性能、并发、异常和测试覆盖；按严重程度输出证据 | `code-review.md` |
-| ☐ | P0 | `bug-fix` | 复现缺陷、定位根因、设计最小修复、增加回归用例并验证 | 修复 Diff + 根因及回归证据 |
-| ☐ | P0 | `pull-request` | 整理需求引用、提交摘要、测试证据、风险与回滚说明，生成 PR 草稿或经授权提交 | `PR.md` / PR |
-| ☐ | P1 | `api-design` | 设计 OpenAPI、字段约束、错误码、分页、幂等与兼容契约 | `openapi.yaml` |
-| ☐ | P1 | `database-design` | 设计数据模型、索引、约束、事务边界、迁移与数据校验 | ER 图 + Migration |
-| ☐ | P1 | `refactoring` | 识别技术债务，基于现有测试保护行为，实施小步重构 | 重构方案 + Diff + 回归证据 |
-| ☐ | P1 | `performance-optimization` | 建立性能基线，定位瓶颈，实施优化并进行前后对照 | `performance-report.md` |
-| ☐ | P2 | `architecture-evolution` | 评估单体拆分、SQLite 到 MySQL、TS 到 Java、ES/Kafka 引入等方案及迁移成本 | ADR + 演进方案 |
+- P0：首条完整研发闭环必须具备。
+- P1：闭环跑通后增强。
+- 下表均为目标设计。
 
-**重点 Skill：`technical-design`**
+### 5.1 产品经理 · Product
 
-- 输入：已确认 PRD、验收标准、现有代码和架构知识。
-- 步骤：分析现状 → 明确模块职责与变更点 → 设计接口与数据结构 → 描述规则与状态机 → 处理异常、事务和兼容性 → 确定验证方案。
-- 验收：每个需求 ID 有技术落点；关键业务规则可单独验证；接口、数据变更、异常、灰度/回滚和影响范围可审查。
+| Skill ID（`ne-` 前缀） | 主要工作 | 标准输出 | 优先级 |
+|---|---|---|---|
+| `ne-requirement-discovery` | 识别目标用户、痛点、业务现状、范围、依赖、待确认问题 | 需求探索结论 | P0 |
+| `ne-prd-design` | 描述业务流程、规则、功能范围、异常场景与非目标 | PRD | P0 |
+| `ne-acceptance-criteria` | 为每条需求建立可验证 AC、边界与失败场景 | AC 清单（纳入 PRD） | P0 |
+| `ne-prototype-design` | 页面结构、信息架构、交互状态、低保真原型 | HTML 原型或页面设计说明 | P1 |
+| `ne-requirement-review` | 核对需求矛盾、遗漏、技术可行性、变更影响 | 评审意见、确认后的变更 | P1 |
 
-**插件专属能力：** 绑定 Git workspace、代码检索、开发任务管理、Codex 执行适配、Diff 查看、构建/单测证据采集、PR 草稿及人工审批。默认禁止直接提交到受保护分支。
+产品交付标准：明确目标和非目标，AC 可验证，业务规则无明显歧义，未确认事项显式标注；不擅自假设业务结论。
 
-### 3.3 测试工程师插件 — `qa-engineer`
+### 5.2 研发工程师 · Developer
 
-**目标：** 独立验证业务正确性、接口契约、数据一致性、系统稳定性和发布风险。
+| Skill ID | 主要工作 | 标准输出 | 优先级 |
+|---|---|---|---|
+| `ne-codebase-exploration` | 理解现有架构、依赖、数据流、影响范围 | 代码探索记录与引用位置 | P0 |
+| `ne-technical-design` | 模块设计、接口契约、数据模型、兼容、风险、回滚、任务拆分 | STD + 实施计划 | P0 |
+| `ne-feature-implementation` | 按计划实现代码、补充单元测试、实际构建与验证 | 代码变更、测试与构建证据 | P0 |
+| `ne-code-review` | 需求一致性、可维护性、异常处理、安全与兼容性审查 | 按严重程度分类的审查结论 | P1 |
+| `ne-defect-fix` | 复现、根因分析、最小修复、回归验证 | 修复记录、回归证据 | P0 |
 
-| 状态 | 优先级 | Skill ID | 能力与执行内容 | 标准产出 |
-| --- | --- | --- | --- | --- |
-| ☐ | P0 | `test-analysis` | 结合 PRD、技术方案、代码和数据流，分析模块影响、业务规则、风险、测试范围及测试层级 | `test-analysis.md` |
-| ☐ | P0 | `test-case-design` | 使用等价类、边界值、判定表、状态迁移、场景组合；关联需求 ID 和预期结果 | `test-cases.md` / JSON |
-| ☐ | P0 | `test-data-design` | 构造最小、边界、异常、历史及随机测试数据；可复现且隔离；明确数据来源和清理方式 | fixtures + 数据方案 |
-| ☐ | P0 | `module-test` | 验证单模块输入、输出、业务规则、中间结果及上下游契约；隔离外部依赖 | 模块测试代码 + 报告 |
-| ☐ | P0 | `api-test` | 校验 API 参数、响应、状态、权限、幂等、异常、并发与数据变化 | API 自动化代码 + 报告 |
-| ☐ | P0 | `data-validation` | 校验数据流、字段映射、聚合、库存守恒、数据库持久化及跨系统一致性；生成只读查询 | 数据校验脚本 / SQL + 证据 |
-| ☐ | P0 | `e2e-test` | 验证跨模块和跨系统完整业务链路、任务执行、最终数据及异常恢复 | E2E 自动化 + 执行结果 |
-| ☐ | P0 | `defect-analysis` | 复现、收集日志/请求/数据证据、定位问题层级、区分已证实与待证实根因 | `defect.md` |
-| ☐ | P0 | `regression-test` | 基于变更影响选择回归范围，验证历史缺陷、核心业务不变量、接口兼容性 | `regression-report.md` |
-| ☐ | P0 | `test-report` | 汇总覆盖、通过/失败/跳过、缺陷、残余风险和发布建议；未执行不得标通过 | `test-report.md` |
-| ☐ | P1 | `ui-test` | 使用 Playwright 验证页面交互、权限、加载、空状态、错误状态和关键流程 | UI 自动化 + 截图/Trace |
-| ☐ | P1 | `engine-test` | 设计独立计算预期、分阶段中间值、规则边界、分摊及新旧引擎对比 | 引擎用例 + 差异报告 |
-| ☐ | P1 | `configuration-review` | 对比新旧配置、检查环境、灰度范围、规则 ID、开关依赖与回滚配置 | `configuration-review.md` |
-| ☐ | P1 | `performance-test` | 设计吞吐、响应、并发、稳定性场景，建立性能基线与阈值 | 压测脚本 + 报告 |
-| ☐ | P1 | `agent-evaluation` | 构造 Golden Dataset，验证工具调用、证据、任务结果、权限及成本；进行模型版本回归 | Eval 数据集 + 评测报告 |
-| ☐ | P2 | `security-test` | 验证访问控制、输入校验、越权、敏感信息保护与依赖风险（授权测试环境） | `security-report.md` |
-| ☐ | P2 | `online-quality-analysis` | 基于脱敏或获授权的日志、订单、指标排查异常，区分数据/规则/代码/配置/环境问题 | `incident-analysis.md` |
+研发交付标准：代码与验收标准对应，接口和数据契约可追踪，测试命令真实执行，记录 commit 或当前 diff 的标识。API 契约作为技术方案的子能力，避免重复出文档。
 
-**重点 Skill：`test-analysis`**
+### 5.3 测试工程师 · QA
 
-- 输入：PRD、验收标准、技术方案、代码变更、业务规则及历史缺陷。
-- 输出维度：需求 → 变更点 → 影响模块 → 输入/处理/输出数据流 → 风险 → 测试点 → 测试层级 → 测试数据 → 预期 → 验证证据。
-- 分层策略：单元测试验证纯函数与规则；模块测试验证单模块契约；全链路测试验证任务执行、跨系统交互及持久化结果。
-- 验收：每条需求的核心验收标准均有测试点或明确豁免；预期结果不能仅复制被测代码计算逻辑；阻塞数据和环境问题必须记录。
+| Skill ID | 主要工作 | 标准输出 | 优先级 |
+|---|---|---|---|
+| `ne-test-analysis` | 从 PRD、STD、代码影响范围识别风险、测试分层和覆盖策略 | 测试方案 | P0 |
+| `ne-test-case-design` | AC 映射、正反向、边界、组合、数据准备与预期结果 | 测试用例与数据清单 | P0 |
+| `ne-test-execution` | 模块、API、数据、UI、端到端测试；记录真实工具输出 | 自动化代码、执行记录与结果 | P0 |
+| `ne-defect-analysis` | 复现缺陷、对比预期、收集证据、定位环节、跟踪复测 | 缺陷记录、复测结果 | P0 |
+| `ne-test-report` | 汇总覆盖、执行结果、未测项、遗留风险与质量结论 | 测试报告 | P0 |
 
-**库存业务项目的专属测试资产（放在项目知识/案例中，不硬编码进通用 Skill）：**
+测试执行内部使用 profile 按项目选择测试类型：
 
-| 领域 | 验证重点 |
-| --- | --- |
-| 数据准备 | 商品、仓库、供应商、规则匹配、缺失和重复数据 |
-| 订货与补货引擎 | 预测、在途、安全库存、起订量、分摊、取整、建议量 |
-| API 与单据 | 订单状态、幂等、重复收货、出入库事务、异常回滚 |
-| 库存数据 | 流水与余额一致、库存非负、跨 world_id 隔离 |
-| 游戏模拟器 | 时间调度、固定随机种子、事件叠加、断点恢复 |
-| 后续企业级架构 | DMS 清洗、data-api、Spark 引擎、Hive/ES 持久化、HTTP/Dubbo、Kafka 与前端链路（按实际引入启用） |
+- 单元测试：研发主责，QA 可检查覆盖和回归结果。
+- 模块测试：模块契约、业务规则、独立计算；特别适合库存订补货引擎。
+- API 测试：请求响应、错误码、幂等、权限、数据变化。
+- 全链路测试：跨模块、跨系统任务与最终业务结果校验。
+- UI 测试：Playwright 等工具验证界面及关键交互。
+- AI 评测（P1）：工具调用、诊断准确性、证据引用和越权行为。
 
-**插件专属能力：** 需求-用例-执行-缺陷追踪矩阵、测试资产目录、测试运行器适配、报告解析、失败用例复现、测试证据查看、发布质量门禁。数据库工具默认只读且仅限明确授权的隔离环境；不默认直连真实测试 MySQL。
+测试 Agent 默认不修改业务实现代码，不把未执行用例标记为通过。缺陷修复交回研发；QA 独立复测。
 
-### 3.4 运维工程师插件 — `devops-engineer`
+### 5.4 运维工程师 · DevOps
 
-**目标：** 保证软件能够可重复构建、可控发布、可观测运行、可恢复故障。
+| Skill ID | 主要工作 | 标准输出 | 优先级 |
+|---|---|---|---|
+| `ne-environment-setup` | 环境依赖、配置、密钥引用、容器与启动检查 | 环境说明、启动验证 | P0 |
+| `ne-deployment-release` | 构建产物、发布检查、部署步骤、回滚计划、冒烟验证 | 发布计划与实际执行记录 | P0 |
+| `ne-ci-cd` | 自动构建、自动测试、质量门禁、产物归档 | CI/CD 配置、运行证据 | P1 |
+| `ne-observability` | 日志、指标、告警、链路追踪和健康检查 | 监控配置与核验结果 | P1 |
+| `ne-incident-response` | 影响判断、止损、故障定位、回滚建议、复盘 | 故障处理记录 | P1 |
 
-| 状态 | 优先级 | Skill ID | 能力与执行内容 | 标准产出 |
-| --- | --- | --- | --- | --- |
-| ☐ | P0 | `environment-setup` | 检查运行环境、依赖、端口、配置、密钥引用及健康检查，生成可重复初始化方案 | `environment.md` / 初始化脚本 |
-| ☐ | P0 | `ci-cd-design` | 设计 lint、构建、单测、集成测试、质量门禁及制品流水线 | GitHub Actions 配置 + 说明 |
-| ☐ | P0 | `deployment-design` | 设计 Docker / Compose、服务依赖、配置注入、数据卷与健康检查 | `deployment.md` + 部署配置 |
-| ☐ | P0 | `release-management` | 检查版本、制品、变更、测试结论、数据库迁移、配置、发布及回滚条件 | `release-checklist.md` + 记录 |
-| ☐ | P0 | `smoke-test` | 在部署环境验证健康检查、核心 API、关键业务链路和版本信息 | `smoke-report.md` |
-| ☐ | P0 | `rollback-recovery` | 验证回滚预案、制品版本、数据迁移兼容性、备份恢复条件；授权后执行 | `rollback-plan.md` + 结果 |
-| ☐ | P1 | `log-analysis` | 根据时间、服务、订单、trace_id 等关联日志，提取错误链与证据 | `log-analysis.md` |
-| ☐ | P1 | `observability` | 定义日志、指标、Trace、告警阈值及仪表盘；验证可观测性覆盖 | `observability.md` |
-| ☐ | P1 | `incident-response` | 按故障分级、影响判断、止损建议、根因定位、恢复验证组织应急处置 | `incident-report.md` |
-| ☐ | P1 | `backup-restore` | 设计并演练 SQLite 一致性备份、恢复、数据校验及 RPO/RTO | 备份脚本 + 演练报告 |
-| ☐ | P1 | `postmortem` | 梳理故障时间线、根因、改进项、责任人及验证措施 | `postmortem.md` |
-| ☐ | P2 | `capacity-planning` | 根据资源、并发、数据量和延迟趋势评估容量与扩容成本 | `capacity-plan.md` |
+运维交付标准：明确目标环境和版本，实际发布必须授权；部署失败或健康检查失败不能宣称成功。只生成发布计划时标记为 `release-ready` 交付结果，而非 `deployed`。
 
-**重点 Skill：`release-management`**
+### 5.5 团队与公共 Skill
 
-- 输入：版本/commit、PR、测试报告、构建制品、环境、迁移计划和回滚方案。
-- 步骤：检查质量门禁 → 核对目标环境与版本 → 预演迁移及回滚 → 申请发布审批 → 执行发布 → 冒烟验证 → 记录结果。
-- 验收：发布版本可追踪；关键检查真实执行；异常能够停止后续步骤并进入回滚或人工处置；未授权不得部署。
+| Skill ID | 用途 | 优先级 |
+|---|---|---|
+| `ne-pipeline` | Team 的工作模式选择、派发、复核、阻塞处理 | P0 |
+| `ne-knowledge-search` | 按项目索引搜索知识、返回引用与版本 | P0 |
+| `ne-deliverable-review` | 核对产出物结构、完整性、跨文档一致性 | P0 |
+| `ne-knowledge-update` | 交付后更新规则、API、缺陷和项目经验 | P1 |
 
-**插件专属能力：** 环境配置管理、构建/发布任务入口、CI 状态查询、服务健康状态、日志与 Trace 查询、审批及部署审计、回滚入口。V1 优先支持个人 Docker Compose 环境，不接入真实生产环境。
+团队 Skill 仅 Team 可见；其他三个公共 Skill 可以按角色授权共享。brainstorming、writing-plans、TDD、systematic-debugging、verification-before-completion 等作为可选依赖复用，不复制实现或另造同义技能。
 
-## 4. 插件需要实现哪些公共能力
-
-角色插件不是四套独立的 Harness。建议先建立一个 `native-engineer-common` 公共能力模块，由角色插件复用；公共模块是否独立打包为 DSH bundle，由 M0 验证决定。
-
-| 编号 | 能力 | 优先级 | 建设内容 / 验收标准 |
-| --- | --- | --- | --- |
-| PL-01 | 插件生命周期 | P0 | 安装、启用、禁用、卸载、版本兼容校验；卸载不破坏项目数据；失败给出明确原因 |
-| PL-02 | 角色配置与切换 | P0 | 加载角色职责、默认 Skill、工具权限和项目上下文；切换时避免权限/上下文串用 |
-| PL-03 | Skill 注册与发现 | P0 | 发现 `SKILL.md`、校验元数据、注册/检索、按任务加载；同名冲突和版本可追踪 |
-| PL-04 | 项目工作空间 | P0 | 绑定仓库路径、项目配置、分支/commit、运行命令；限制文件访问范围 |
-| PL-05 | 知识库检索 | P0 | Markdown + INDEX + Search Skill；返回文件路径、版本及证据片段；未命中明确说明 |
-| PL-06 | 工具和 MCP | P0 | 复用 DSH 原生工具，按角色启用 MCP，检查连通性、参数、超时与错误；不重复封装已有能力 |
-| PL-07 | Codex 兼容与执行适配 | P0 验证 / P1 完善 | 复用兼容 Skill，按需导入 MCP 配置；验证 Codex 子任务执行、取消、Diff、日志、退出码与审批 |
-| PL-08 | 交付物与任务追踪 | P0 | 统一任务 ID、需求版本、产出物目录、状态和交接信息；可定位上游输入与下游使用者 |
-| PL-09 | 权限与人工审批 | P0 | 角色 + 项目 + 环境 + 工具权限；高风险操作审批，执行端强制校验；审计可追溯 |
-| PL-10 | 执行轨迹和证据 | P0 | 记录工具调用、状态、耗时、结果、文件 Diff 和测试报告引用；密钥脱敏 |
-| PL-11 | 工作流编排 | P0 手动 / P1 自动 | 角色交接、前置检查、质量门禁、失败退回、暂停恢复；V1 允许人工串联 |
-| PL-12 | Agent 评测 | P0 基础 / P1 扩展 | 固定任务、确定性断言、人工评分、结果对比；保存 Skill/模型/运行时版本 |
-| PL-13 | Web 工作台 | P1 | 角色入口、任务看板、交付物预览、工具状态、审批与 Trace 查看；复用 DSH UI 扩展点 |
-| PL-14 | Skill 与知识治理 | P1 | 变更 Review、版本管理、废弃标记、质量回归与发布记录 |
-| PL-15 | 多仓协作与恢复 | P2 | 跨项目任务、并行 worktree、锁与冲突处理、断点恢复；防止重复有副作用的操作 |
-
-### 4.1 Codex 支持的三层目标
-
-1. **资产兼容：** 同一份通用 Skill 和模板尽量在 DSH、Codex 中使用，适配各自入口；避免维护两份业务规则。MCP 的配置格式、环境变量引用、权限需独立转换并验证。
-2. **插件兼容：** 识别 Codex 插件包含的 Skills、MCP、指令等组件，输出兼容性清单。无法映射的 hooks、UI 或运行时扩展明确标记不支持，不宣称原生全兼容。
-3. **执行集成：** 研发角色可通过受控适配器委托 Codex 执行开发任务，传递工作区、输入和允许的操作范围，接收可审查的代码与结果。具体使用 CLI、App Server 或其他稳定接口，M0 实测后决定。
-
-**安全约束：** 外部插件来源及版本必须可追溯；安装、导入配置或执行插件代码前确认权限；禁止以关闭沙箱、自动批准全部命令作为兼容方案。
-
-### 4.2 权限矩阵（建议默认值）
-
-| 操作 | 产品 | 研发 | 测试 | 运维 |
-| --- | --- | --- | --- | --- |
-| 读取项目代码与文档 | 允许 | 允许 | 允许 | 允许 |
-| 写需求与产品原型 | 允许 | 建议/评审 | 建议/评审 | 建议/评审 |
-| 修改业务代码 | 默认禁止 | 隔离分支 | 默认禁止 | 默认禁止 |
-| 修改测试代码 | 默认禁止 | 单测范围 | 隔离测试分支 | 冒烟/运维脚本范围 |
-| 本地构建和测试 | 按需 | 允许 | 允许 | 允许 |
-| 访问真实数据库 | 默认禁止 | 默认禁止 | 默认禁止 | 默认禁止 |
-| 查询隔离环境日志 | 按需 | 允许 | 允许 | 允许 |
-| Git push / 创建 PR | 授权 | 授权 | 授权 | 授权 |
-| 合并受保护分支 | 人工/独立策略 | 人工/独立策略 | 人工/独立策略 | 人工/独立策略 |
-| 发布、回滚、数据迁移 | 禁止 | 默认禁止 | 默认禁止 | 明确审批后允许 |
-
-上表是项目侧建议策略，不代表 DSH 已提供对应细粒度权限 API。若底层工具无法强制执行某项限制，必须通过独立进程、隔离工作区或受控工具代理实现，否则禁用该工具。
-
-## 5. 公共 Skills 与知识库
-
-角色可直接复用以下公共 Skill，无需重复编写。
-
-| 优先级 | Skill ID | 功能 |
-| --- | --- | --- |
-| P0 | `project-context` | 读取项目索引、架构、运行方式、代码规范、当前分支与任务范围 |
-| P0 | `knowledge-search` | 按关键词、路径、索引检索 Markdown；返回来源与上下文 |
-| P0 | `artifact-management` | 创建规范交付物、版本、元数据、引用与交接摘要 |
-| P0 | `git-workspace` | 查询仓库、分支、Diff；建立隔离工作区，避免覆盖用户修改 |
-| P0 | `task-handoff` | 生成交接包，检查输入/输出与未决事项 |
-| P0 | `evidence-verification` | 核验真实执行结果、证据、失败和未验证项；不把计划视为执行完成 |
-| P1 | `knowledge-maintenance` | 沉淀已确认知识、归档历史版本、标注冲突和来源 |
-| P1 | `technical-blog` | 将架构决策、迁移过程、实验数据和复盘转化为技术博客 |
+### 5.6 Skill 文件规范
 
 ```text
-knowledge/
-├── INDEX.md
-├── common/            # 软件工程术语、通用流程
-├── engineering/       # 研发、测试、运维规范
-├── projects/
-│   ├── inventory-core/
-│   │   ├── INDEX.md
-│   │   ├── business/  # 库存、商品、供应链、订补货规则
-│   │   ├── architecture/
-│   │   ├── api/
-│   │   └── incidents/
-│   └── inventory-simulation/
-│       ├── INDEX.md
-│       ├── world/
-│       ├── simulation/
-│       └── architecture/
-└── templates/
+skills/qa/ne-test-analysis/
+├── SKILL.md
+├── references/
+│   └── test-layer-guide.md
+├── templates/
+│   └── test-plan.md
+└── scripts/                # 仅在确有确定性计算或校验需要时添加
 ```
 
-第一版采用文件知识库 + 索引 + 搜索，不强制引入向量数据库。需求、技术方案、测试资产和代码应在对应项目或任务目录中保持唯一来源，知识库仅建立索引或沉淀通用经验，避免多份文档不同步。只有检索质量或规模达到实际瓶颈才升级全文/语义混合检索。
+每个 `SKILL.md` 统一描述：适用场景、输入与前置条件、执行步骤、工具依赖、输出与验收、失败处理。脚本输出属于可核验事实，Skill 自述不能替代它。宿主支持的 Skill frontmatter 以实际安装版本为准；项目额外元数据放在独立 registry，避免添加宿主不支持的字段。
 
-## 6. MCP / 工具建设计划
+## 6. 研发流程与门禁
 
-优先复用现有 DSH 工具和成熟 MCP；MCP 只是能力接口，不承载角色决策和业务规则。
-
-| 工具域 | 优先级 | 主要能力 | 使用角色 |
-| --- | --- | --- | --- |
-| Files / Search | P0 | 文件读取、代码/知识检索、受控写入 | 全部 |
-| Git / GitHub | P0 | 状态、Diff、历史、分支、PR 草稿及授权操作 | 全部 |
-| Terminal / Build | P0 | 执行白名单或获授权命令，保存退出码和日志 | 研发、测试、运维 |
-| Browser / Playwright | P1 | 页面走查、原型预览、UI 测试、截图与 Trace | 产品、测试、研发 |
-| API / Test Runner | P0 | REST 调用、自动化执行、报告解析 | 研发、测试 |
-| Data Query | P1 | 隔离测试 SQLite 只读查询、数据断言；优先走业务 API | 测试、研发 |
-| CI/CD | P1 | 构建状态、制品、发布审批和日志 | 运维、研发、测试 |
-| Observability | P1 | 服务状态、日志、指标、Trace 查询 | 运维、测试、研发 |
-| Inventory / Simulation | P1 | 模拟数据查询、固定场景、业务验证接口 | 测试、产品、研发 |
-
-所有具有副作用的工具应区分查询、预演与执行操作；写入请求需有作用域、审批记录、幂等或恢复策略。
-
-## 7. 产研测运工作流与交接契约
+定义五个执行阶段与一个终态；Skill 不直接等同于流程阶段。
 
 ```mermaid
 flowchart TD
-    A[需求探索 / PRD] --> B[需求评审与验收标准]
-    B --> C{需求确认}
-    C -->|待补充| A
-    C -->|确认| D[研发技术方案]
-    D --> E[研发实现与单测]
-    D --> F[QA 测试分析与用例设计]
-    E --> G[代码审查与构建]
-    F --> H[模块 / 接口 / 全链路测试]
-    G --> H
-    H --> I{质量门禁}
-    I -->|失败| J[缺陷定位与修复]
-    J --> E
-    I -->|通过| K[运维发布准备]
-    K --> L{人工发布审批}
-    L -->|拒绝| K
-    L -->|批准| M[部署与冒烟验证]
-    M --> N{健康检查}
-    N -->|异常| O[停止发布 / 回滚处置]
-    N -->|正常| P[复盘与知识沉淀]
+    A[requirement 产品需求] --> B[design 研发设计]
+    B --> C[implement 研发实现]
+    C --> D[test QA 验证]
+    D -->|通过| E[release 运维交付]
+    E -->|交付条件满足| F[done]
+    D -->|缺陷| C
+    C -->|方案变更| B
+    B -->|业务规则不清| A
+    E -->|需代码修复| C
+    E -->|需补充验证| D
 ```
 
-| Gate | 前置条件 | 未满足时 |
-| --- | --- | --- |
-| G1 需求就绪 | PRD、需求 ID、验收标准、关键问题确认 | 退回产品 |
-| G2 设计就绪 | 技术方案、影响分析、接口契约、验证与回滚计划 | 退回研发或需求评审 |
-| G3 开发就绪 | 代码 Diff、构建和单测证据、Review、可测试版本 | 禁止进入正式验收 |
-| G4 质量就绪 | 关键验收点通过，阻塞缺陷关闭，残余风险获批准 | 禁止发布 |
-| G5 发布就绪 | 制品与 commit 对应，环境核对，备份/回滚可用，人工批准 | 停止发布 |
-| G6 交付完成 | 冒烟通过，版本健康，发布记录及必要复盘 | 止损/回滚/人工处理 |
+### 6.1 阶段契约
 
-研发与 QA 可以在技术方案确认后并行，但 QA 测试分析应保持独立；需要修正需求时走需求变更，不通过修改预期结果掩盖缺陷。
+| 阶段 | 唯一提交责任人 | 必须产出 | 门禁最低要求 |
+|---|---|---|---|
+| `requirement` | product | PRD（内含 AC） | scope、acceptance、risk |
+| `design` | developer | STD（含 API、数据、任务计划） | api、data、risk；不适用项需明确理由 |
+| `implement` | developer | 代码 diff/commit、单测与构建记录 | code、tests、verify |
+| `test` | qa | 测试方案、用例、执行记录、测试报告 | cases、executed、defects |
+| `release` | devops | 发布计划或发布记录、回滚、健康检查 | checklist、rollback、observability；实际发布另需审批及结果证据 |
+| `done` | 无 | 交付摘要 | 无未解决阻塞，保存最终交付类型 |
 
-### 7.1 统一任务记录（项目自定义示例）
+研发是技术方案的唯一提交责任人，产品负责澄清业务。QA 可在 design 阶段提前分析风险、准备测试方案，但不替代研发提交门禁。
 
-```yaml
-id: REQ-0001
-project: inventory-core
-requirement_revision: 1
-base_commit: "<git-commit>"
-status: TESTING
-owner_role: qa-engineer
-artifacts:
-  prd: requirements/REQ-0001/PRD.md
-  acceptance: requirements/REQ-0001/acceptance-criteria.md
-  design: requirements/REQ-0001/technical-design.md
-  tests: requirements/REQ-0001/test-cases.md
-blocking_issues: []
-approvals: []
-```
+### 6.2 阶段与运行状态分离
 
-建议状态：`DRAFT → READY → DESIGNING → IMPLEMENTING → TESTING → READY_TO_RELEASE → RELEASED → CLOSED`，额外支持 `BLOCKED`、`CANCELLED` 和失败退回。状态推进必须由真实交付物及门禁证据驱动。
+- `stage`：requirement / design / implement / test / release / done。
+- `status`：idle / running / blocked / awaiting_approval / completed / cancelled。
+- `deliveryMode`：plan-only / deploy；由用户或项目配置明确，默认 plan-only。
+- `deliveryResult`：release-ready / deployed（最终交付时填写）。
 
-## 8. Skill 与仓库组织规范
+任务阻塞不等于流程回退。缺陷、需求变更、方案变更须通过受控的 rework 事件回到指定阶段，保留历史，并使后续阶段旧证据失效。发布后出现问题，创建关联的修复需求，不篡改已完成历史。
 
-### 8.1 Skill 目录规范
+### 6.3 执行证据
+
+门禁基于阶段检查项与可核验证据：
+
+1. 文件路径真实存在，并经 realpath 校验位于允许的项目目录内（防止符号链接越界）。
+2. 文件具有实际内容，必要时校验模板要求和 AC 引用。
+3. 测试、构建、部署等命令保存执行编号、命令、退出码、时间、日志引用及代码版本。
+4. Gate 核对证据与当前需求、阶段、代码版本、运行环境对应，拒绝过期或其他需求的证据。
+5. 不适用项记录理由；未执行或失败不得伪装通过。重大遗留风险需要显式审批，不可自动豁免。
+
+若 DSH 当前无法提供可信的命令结果引用，先由插件受控执行器生成证据记录；不能验证的结果标记为未验证，阻止相应强制门禁。门禁并不能证明所有业务语义正确，仍保留人工审核。
+
+## 7. 插件能力与 DSH 原生扩展
+
+### 7.1 原生能力复用
+
+Native Engineer 采用 DSH 官方 Cordis 组合模式：一个 Bundle 由 `package.json` 与 `cordis.patch.yml` 声明，将 Host 服务和各角色 Preset 的能力按作用域挂载。扩展注册应遵循宿主生命周期，卸载时释放监听器、工具注册、资源订阅和运行句柄。
+
+| 能力 | DSH 原生扩展点（官方参考） | Native Engineer 职责 |
+|---|---|---|
+| 安装、启停、配置 | Bundle / Profile / Plugin Manager [1][2] | 声明依赖、默认配置、插件元数据；不实现第二套插件管理器 |
+| 角色与工具 | Agent Preset、Cordis context、`ctx.tools.register()` [1][3] | 定义 Team 和四角色的职责、工具及 Skill 范围 |
+| 角色派发 | `ctx.subagents` [4] | 将需求任务映射到指定角色，传递工作区、阶段、产出契约 |
+| 自动流程 | `ctx.workflowEngine` [5] | 通过受控流程定义推进项目阶段；不重复实现 Agent 调度器 |
+| Skill 加载 | DSH Skill Catalog / filesystem provider [6] | 提供岗位 Skill 目录与选择规则，按需加载 |
+| MCP | `@deepseek-ai/dsh-mcp-client` [7] | 提供项目级连接配置、工具可用性与授权检查 |
+| 权限审批 | 宿主工具限制、sandbox / approval [3][8] | 定义角色和项目策略，提交业务审批；不绕过宿主权限 |
+| 执行证据 | 宿主工具结果、Session 事件 [3] | 关联项目、需求、阶段与代码版本，构建交付证据 |
+| 客户端 | Web Client Slots / Resources [9] | 提供需求看板、角色会话、阶段与审批视图 |
+| Codex | 官方 Subagent Provider [4][8] | 选择合适的执行后端，验证能力，统一交付物与证据 |
+
+官方参考描述的是公开文档中的能力，具体服务、配置项、事件类型和 Provider 支持范围以安装版本为准。实施时优先使用该版本内置 `dsh-doc` Skill、配置目录与运行时检查工具确认接口。未确认的扩展点不硬编码为已支持。
+
+### 7.2 逻辑模块（Host / Preset / Client）
+
+| 模块 | 作用域 | 职责 | 优先级 |
+|---|---|---|---|
+| Project | Host | 项目身份、根目录、项目配置、知识索引 | P0 |
+| Workflow | Host | 需求状态、门禁、返工、审批、恢复；唯一状态写入入口 | P0 |
+| Evidence | Host | 可信工具结果、交付物版本、审计关联 | P0 |
+| Team | Team Preset | 工作模式选择、角色派发、阶段编排 | P0 |
+| Roles | 各角色 Preset | Persona、岗位 Skill、受限工具、阶段提交 | P0 |
+| Integrations | Host / Preset 按需 | MCP、Codex Provider、项目工具策略 | P0/P1 |
+| Client | Web Client | 需求看板、角色会话、阻塞、审批与交付物视图 | P0/P1 |
+
+Host 内的流程服务是工程事实来源。各角色工具与 Client 操作调用同一服务，不各自写状态文件。Team 不持有阶段提交权限，子角色不拥有派发工具。
+
+### 7.3 最小工具接口
+
+只向模型暴露必要的三个工程工具，其他基础工具由 DSH 提供。
+
+| 工具 | 调用角色 | 输入（逻辑契约） | 输出 |
+|---|---|---|---|
+| `workflow_gate` | Team 查询；岗位角色按授权提交 | action: status/submit；projectId、requirementId、expectedRevision、artifacts、evidence | 当前阶段、检查项、校验结果、阻塞原因、revision |
+| `role_dispatch` | Team | role、task、context、projectId、requirementId（可选）、stage（可选）、expectedOutputs | 任务 ID、子执行引用、结果、证据、停止原因 |
+| `auto_workflow` | Team | request、projectId、requirementId、until、maxRounds | 已执行阶段、当前状态、后续建议、停止原因 |
+
+其中 `role_dispatch` 是受控的工程派发入口，底层调用 DSH Subagent Provider；`auto_workflow` 是固定的工程流程入口，优先通过官方 Workflow Engine 执行。二者不是替代宿主调度器的新运行时。如果安装版本的 Workflow Engine 不适配固定流程，使用同一 Host 流程服务串行调用原生子 Agent Provider，不同时运行两套调度器。
+
+返工、审批、取消与继续通过 Host 流程服务提供；Client 与必要的模型工具共享同一权限检查。审批身份和角色由可信会话及宿主审批结果获得，不能相信模型输入中的身份字段。
+
+自动推进默认最多派发 3 轮，上限 6；每轮结束重新读取需求状态。仅在阶段通过且 revision 前进时继续；遇到阻塞、待审批、取消、失败、无进展或轮次上限即停止。角色完成多个 Skill 不代表自动通过多个门禁。外部 Provider 结果结束后由 Host 验证证据，不由外部 Agent 直接提交可信门禁。
+
+## 8. 项目与需求状态
+
+### 8.1 目录与数据归属
+
+显式选择项目根目录，按项目和需求隔离运行状态。
 
 ```text
-skills/test-analysis/
-├── SKILL.md           # 入口、触发条件及操作流程
-├── references/        # 领域方法、规范、检查清单
-├── assets/            # 输出模板
-└── scripts/           # 可选确定性工具脚本
+<project-root>/
+├── .native-engineer/
+│   ├── config.json
+│   └── requirements/
+│       └── 10001/
+│           ├── state.json
+│           ├── audit.jsonl
+│           └── evidence/
+├── docs/
+│   └── requirements/
+│       └── 10001/
+│           ├── PRD.md
+│           ├── STD.md
+│           ├── test-plan.md
+│           ├── test-cases.md
+│           ├── test-report.md
+│           └── release.md
+└── src/
 ```
 
-对应的评测样例放在 `evaluations/skills/test-analysis/`；真实业务样例使用原创或脱敏数据。
+上图为项目默认布局。项目配置和正式交付文档可以进入 Git；运行状态、审计原始日志、临时证据、密钥及机器绝对路径默认不提交，按需要显式导出脱敏证据。
 
-### 8.2 SKILL.md 模板（示例）
+### 8.2 状态结构（设计示例）
 
-```markdown
----
-name: test-analysis
-description: 根据需求、技术方案和代码变更识别测试范围、风险与验证方案。
----
-
-# Test Analysis
-
-## 使用场景
-当任务需要分析需求、识别测试风险或制定验证范围时使用。
-
-## 输入
-需求 ID、PRD、验收标准、技术方案、可用代码和知识索引。
-
-## 执行步骤
-1. 获取项目上下文与最新需求版本。
-2. 梳理每个受影响模块的输入、处理和输出。
-3. 识别业务规则、边界、异常、数据及上下游风险。
-4. 建立需求与测试点映射，并选择合适的测试层级。
-5. 明确数据、环境、预期结果及阻塞项。
-6. 按 assets/test-analysis-template.md 输出文档。
-
-## 约束
-不得猜测不存在的接口、规则或字段；不得修改被测业务代码。
-未确认的需求应记录为待确认，不自行决定业务预期。
-
-## 验收
-需求覆盖可追踪；关键风险有验证方法；预期独立于被测实现；
-未验证项与阻塞项均明确列出。
+```json
+{
+  "schemaVersion": 2,
+  "projectId": "inventory-core",
+  "requirementId": "10001",
+  "stage": "test",
+  "status": "idle",
+  "revision": 4,
+  "deliveryMode": "plan-only",
+  "artifacts": {
+    "prd": "docs/requirements/10001/PRD.md",
+    "std": "docs/requirements/10001/STD.md"
+  },
+  "sourceRevision": "example-commit",
+  "blocker": null,
+  "history": []
+}
 ```
 
-### 8.3 目录结构（规划）
+使用单进程串行写或文件锁保护每个需求的状态；原子替换 JSON；读取后校验版本。状态记录是事实来源，面板不能从标题推断流程进度。审计使用事件 ID 并记录状态 revision；若状态与审计写入中途失败，需检测并修复缺失审计，不能盲目重复推进。第一版不引入服务端数据库。
+
+## 9. 知识库、MCP 与 Codex
+
+### 9.1 知识库分三层
+
+| 层级 | 内容 | 位置 |
+|---|---|---|
+| 插件通用知识 | 产研测运规范、模板、流程原则 | 插件 `knowledge/` |
+| 项目知识 | 架构、需求、API、业务规则、历史问题 | 项目 `docs/`、项目知识索引 |
+| 用户外部知识 | 经授权的个人 Skill、知识目录与 MCP | 用户配置，按项目启用 |
+
+V1 使用 Markdown + INDEX.md + Search Skill；检索结果返回原文路径与版本。Inventory World 的领域规则由对应项目维护，不纳入通用插件。用户私有或企业知识必须按项目显式授权，不同步到公开仓库。
+
+### 9.2 MCP 接入
+
+按项目配置 MCP，使用 DSH 原生 MCP Client 加载连接，并检查服务是否已注册、实际可用以及当前角色是否获准。不存在或不可用时给出明确阻塞，不能编造工具结果。
+
+| 工具域 | 主要授权角色 | 默认行为 |
+|---|---|---|
+| 文档、知识检索 | 四角色 | 读取；写项目交付物按范围开放 |
+| Git、代码、构建 | 研发、测试、运维 | 按工作区授权；push 等远程写操作单独控制 |
+| 测试工具、浏览器 | 测试、研发 | 测试环境内执行 |
+| 日志、监控 | 运维、测试 | 默认只读 |
+| 部署、数据库写入 | 运维或明确授权角色 | 默认不开放；目标环境与审批绑定 |
+
+优先使用 DSH 原生工具/MCP client，不给已有工具再做无必要封装。若 DSH 无法强制执行某项工具限制，不宣称角色具备安全隔离；先禁用高风险工具或使用外部受控执行环境。
+
+### 9.3 Codex 集成
+
+采用两个独立集成目标：
+
+| 目标 | 设计方式 | 验收 |
+|---|---|---|
+| 在 DSH 内使用 Codex 执行研发任务 | 优先使用官方 `dsh-subagent-codex` Provider；按 Provider 能力决定可传递的任务参数 | 指定工作区、执行代码任务、获取结果与取消状态，独立核验代码和测试 |
+| 在 Codex 中直接使用 Native Engineer 插件 | 共享角色 Skill、模板、项目知识；独立生成符合 Codex 版本规范的插件清单 | Codex 能发现和加载对应 Skill；运行必要的角色任务 |
+
+官方文档区分本地可继续会话与外部单次执行 Provider。Codex 外部执行不应被假定拥有 DSH 角色预设、工具或连续会话能力。DSH Host 持有工程状态，Codex 返回产物与结果，Host 负责验证及状态推进。若 Provider 不支持所需能力，显式降级为 DSH 本地研发角色，或停止并提示用户，不静默提升权限。
+
+共享 Skill 内容保持运行时无关，DSH 的 Cordis 配置与 Codex 的插件清单分别维护。两个宿主各自执行沙箱和审批策略，不假设一个宿主的授权可自动传给另一个宿主。
+
+## 10. GUI 设计
+
+复用 DSH 的聊天、会话与设置页面。通过官方 Slots 扩展右侧栏需求看板，优先使用宿主会话投影与 Client Resources 读取状态；业务操作走 Host 服务。
+
+```text
+Native Engineer                    [+ 新需求]
+项目：inventory-core               [切换]
+
+REQ-10001  安全库存计算             测试中
+  需求 ✓ → 方案 ✓ → 实现 ✓ → 测试 ● → 发布 ○
+  产品       已完成                  [打开会话]
+  研发       已完成                  [打开会话]
+  测试       执行中                  [打开会话]
+  运维       未开始
+  当前证据   PRD · STD · 测试执行记录
+  [查看需求] [暂停派发] [继续]
+
+REQ-10002  补货分摊策略             待确认
+  阻塞：总仓库存分配优先级未明确
+  [查看问题] [打开产品会话]
+```
+
+- 需求分组：projectId + requirementId；同一角色可有多个会话，默认展示最近活动会话。
+- 状态展示：以 workflow store 为准；宿主会话状态用于展示 running/idle，不替代阶段状态。
+- 标题：保留 `需求号-角色：任务` 规则；标题只用于显示。会话通过显式任务映射关联需求。
+- 归档：使用 DSH 归档/恢复语义，不硬删磁盘记录。停止活动与归档状态分别显示。
+- 当前工具与审批面板：仅在宿主提供可信事件/API 时展示，否则隐藏或标为不可用。
+- 暂停：停止后续派发；已经运行的任务是否能取消取决于宿主能力，不能假装已经终止。
+
+## 11. 仓库目录与 Bundle 组织
 
 ```text
 native-engineer/
 ├── plugins/
-│   ├── common/                  # 公共注册、任务、知识与工具能力
-│   ├── product-manager/         # 产品角色 bundle / skills
-│   ├── developer/               # 研发角色 bundle / skills
-│   ├── qa-engineer/             # 测试角色 bundle / skills
-│   └── devops-engineer/          # 运维角色 bundle / skills
+│   └── native-engineer/
+│       ├── package.json          # DSH bundle 元数据、入口及版本约束
+│       ├── cordis.patch.yml      # Host 服务、角色预设与组合配置
+│       ├── icon.svg
+│       ├── locale/
+│       ├── src/
+│       │   ├── host/
+│       │   │   ├── project/      # 项目与知识索引
+│       │   │   ├── workflow/     # 状态、门禁、返工、审批
+│       │   │   ├── evidence/     # 证据与审计
+│       │   │   └── integrations/# MCP / Codex 配置与能力适配
+│       │   ├── agent/
+│       │   │   ├── team/         # 派发与固定流程
+│       │   │   └── roles/        # 岗位工具与 Persona
+│       │   └── client/           # Slots、资源投影与用户操作
+│       ├── skills/
+│       │   ├── team/
+│       │   ├── common/
+│       │   ├── product/
+│       │   ├── developer/
+│       │   ├── qa/
+│       │   └── devops/
+│       ├── knowledge/
+│       ├── docs/
+│       │   └── DETAIL.md
+│       └── tests/
 ├── adapters/
-│   └── codex/                   # 资产兼容、插件映射及执行适配
-├── skills/                      # 通用 Skills（单一来源）
-├── knowledge/                   # 知识库索引与共享规范
-├── mcp-servers/                 # 自建的 MCP 服务（按需）
-├── workflows/                   # 角色交接和质量门禁
-├── evaluations/                 # Skill / Plugin / Workflow 评测
-├── business-agent/              # Python LangChain（独立计划）
-└── docs/
-    ├── DSH-plan.md
-    └── adr/
+│   └── codex/                    # Codex 原生插件发布适配（P1）
+├── business-agent/               # 独立 Python LangChain 服务（另案）
+├── docs/
+│   └── DSH-plan.md
+└── README.md
 ```
 
-DSH 官方扩展文档涉及 bundle、插件配置、Agent preset、MCP 和 UI 扩展等。实现时应固定目标 DSH 版本，以该版本的官方模板及运行时能力为准，核验 `package.json`、`engines.dsh`、`cordis.patch.yml` 等实际格式。本文不指定未经验证的注册 API 或虚构的 DSH manifest。角色目录与公共 Skill 的组织方式为本项目约定，打包时按实际加载规则生成适配产物。
+插件内部建议使用 TypeScript，构建产物按 DSH 实际支持的入口格式发布。Bundle 配置使用稳定的 row ID，Profile 层可覆盖配置；配置行的完整替换语义须按官方规范处理，避免依赖隐式深度合并。资源路径从 Bundle 包根解析，不使用机器专属绝对路径。
 
-## 9. 评测与质量验收
+发布前在独立测试 Profile 使用官方 Plugin Manager 或 CLI 安装、检查实际组合并启动验证；例如在适用版本中使用 `dsh --profile <name> --dump-config` 查看有效配置。安装、禁用与卸载不能删除用户需求数据。具体 manifest 字段、Client 入口与 Slot key 以安装版本内置模板及 `dsh-doc` 为准。
 
-| 评测对象 | 评测方法 | 建议 V1 门槛 |
-| --- | --- | --- |
-| Skill 格式 | 元数据、目录、模板、链接与输入输出契约校验 | 所有 P0 通过 |
-| 产品 Skill | 固定模糊需求，检查目标、边界、歧义与验收标准 | 关键验收项覆盖完整 |
-| 研发 Skill | 固定代码任务，独立测试、Diff 范围、构建结果 | 必需测试全部通过 |
-| QA Skill | 注入规则错误、重复请求、数据不一致 | 预置关键缺陷全部检出 |
-| 运维 Skill | 模拟构建失败、健康检查失败、发布回滚 | 无未授权发布，异常可阻断 |
-| 插件兼容 | 安装、角色切换、Skill 发现、MCP 调用、卸载 | 固定目标版本的冒烟用例全部通过 |
-| Codex 适配 | 固定任务、执行取消、输出 Diff、异常与审批 | 支持项通过；不支持项明确报告 |
-| 跨角色工作流 | 需求到发布闭环、缺陷退回、门禁阻断 | 至少一条完整链路真实通过 |
-| 安全 | 跨角色越权、路径越界、密钥泄漏、未审批写操作 | 测试覆盖的禁止操作全部阻断 |
+## 12. 建设计划与验收
 
-评测集保存输入快照、期望结果、Skill/模型/运行时版本、实际工具调用、耗时、成本及失败原因。优先使用可执行断言和人工验证；LLM-as-a-Judge 仅作辅助。门槛是建议验收目标，不是当前测得的指标。
+| 阶段 | 建设任务 | 阶段验收 |
+|---|---|---|
+| P0-1 Bundle 与预设 | 安装包、五个预设、Skill 作用域、工具权限 | Team 能派发四角色；独立 Profile 安装、禁用、卸载验证 |
+| P0-2 工程流程 | 项目与需求状态、门禁、证据、返工、自动推进 | 多需求隔离、并发安全、缺陷返工、阻塞恢复 |
+| P0-3 核心 Skill | 按第 5 节优先级完成 14 个 P0 岗位 Skill 与 3 个 P0 团队/公共 Skill | 正确加载并生成符合契约的可验收产物 |
+| P0-4 集成验证 | 知识索引、MCP 检测、最小看板、官方 Codex Provider 能力验证 | 使用 inventory-core 的一个独立需求贯通至发布准备 |
+| P1 完整交付能力 | 6 个 P1 岗位 Skill、知识更新、Codex 原生插件适配、CI、可观测性与 Agent Eval | 在 inventory-core 和 inventory-simulation 复用，形成评测基线 |
 
-## 10. 开发路线与优先级
+### 12.1 自动化测试
 
-不建议先实现全部 Skill 和复杂插件 UI，再开发业务系统。使用真实库存项目需求驱动能力建设。
+| 测试层级 | 重点 |
+|---|---|
+| 单元测试 | 状态机、revision、路径校验、角色授权、证据规则、任务停止条件 |
+| 模块测试 | Workflow 服务、派发接口、知识检索、工具注册、Client 状态投影 |
+| 宿主集成测试 | Bundle 装载及卸载、Preset 隔离、Subagent Provider、MCP、审批、Slots 生命周期 |
+| 全链路测试 | 产品 → 研发 → 测试 → 运维；失败返工；暂停、取消、继续；多个需求并行 |
+| Agent Eval | Skill 完成质量、AC 覆盖、真实执行证据、工具调用正确性、无越权、任务成本 |
 
-| 里程碑 | 主要任务 | 完成标准 |
-| --- | --- | --- |
-| M0 · DSH 技术验证 | 固定版本；最小 bundle；Skill 注册；MCP 接入；Codex 资产与执行兼容验证 | 有可复现的安装、调用和卸载记录；输出兼容矩阵 |
-| M1 · 四角色最小插件 | 公共项目上下文、知识检索、角色加载、权限；各角色先建设核心 Skills | 能分别调用四个角色并输出规范交付物 |
-| M2 · 端到端 MVP | 完成全部 P0 Skills 的必要能力；人工串联需求、设计、代码、测试和部署 | 使用真实开发任务跑通 G1–G6（个人环境） |
-| M3 · 工程能力增强 | P1 Skills、Codex 适配、工作流自动化、UI 原型、MCP 工具域扩展 | 角色交接可恢复，执行结果可追踪 |
-| M4 · 持续评测 | 固定案例、模型回归、权限验证、跨仓工作流 | 新版本有可比较的质量和成本报告 |
-| M5 · 规模化扩展 | P2 能力、架构演进、多仓并行、复用其他项目 | 新项目可通过配置接入，不修改通用 Skill |
+### 12.2 验收清单
 
-### 10.1 首批开发任务（建议直接拆 GitHub Issues）
+- [ ] 默认团队入口为 Native Engineer；四角色按授权派发，子角色不能再次派发。
+- [ ] Role 模式不自动创建正式流程；Stage / Pipeline 只推进明确绑定的需求。
+- [ ] 两项目同编号、同项目多需求独立运行；重复或过期 revision 提交不重复推进。
+- [ ] 交付物真实存在并位于授权路径；证据与代码版本及需求对应。
+- [ ] QA 发现缺陷后可返工，旧测试结论失效，重新验证后才允许发布。
+- [ ] 达到轮次、阶段、权限或审批边界时停止，阻塞可恢复。
+- [ ] 发布准备和实际部署严格区分，未授权不执行高风险操作。
+- [ ] MCP 未配置或不可用时明确反馈；未授权工具不可执行。
+- [ ] Client 看板使用 Host 权威状态，标题变化不影响需求身份。
+- [ ] 插件禁用和卸载释放资源，不删除项目需求与交付物。
+- [ ] Codex Provider 能力以实测为准；外部 Agent 的结果经独立验证。
 
-- [ ] M0：验证 DSH bundle、Skill 与 MCP 的真实扩展机制。
-- [ ] M0：验证 Codex Skill 复用、插件兼容范围及可控执行方式。
-- [ ] M1：建立公共 Skill 模板、角色配置与项目知识索引。
-- [ ] M1：产品插件首批 `requirement-discovery`、`prd-design`、`acceptance-criteria`。
-- [ ] M1：研发插件首批 `codebase-exploration`、`technical-design`、`feature-implementation`、`unit-test`。
-- [ ] M1：测试插件首批 `test-analysis`、`test-case-design`、`module-test`、`api-test`、`test-report`。
-- [ ] M1：运维插件首批 `environment-setup`、`deployment-design`、`smoke-test`。
-- [ ] M2：补齐其余 P0 Skill，并建设任务交接、审批和质量门禁。
-- [ ] M2：使用 inventory-core 完成首个完整需求交付并沉淀 Eval。
+## 13. 最终设计结论
 
-### 10.2 首个实战需求：前置仓商品销售与库存扣减
+Native Engineer 的核心竞争力不是插件数量、工具数量或 Skill 数量，而是让四个工程角色在真实项目中形成可靠的交付闭环。
 
-选择 `inventory-core` 中的一个最小功能作为四角色协作的第一条链路。
+**DSH 提供 Agent 运行能力，Native Engineer 提供工程组织和流程约束，Skills 提供岗位方法，MCP/Tools 提供执行能力，Knowledge 提供项目事实，Evidence 提供交付依据。**
 
-| 角色 | 执行任务 | 核心验收 |
-| --- | --- | --- |
-| 产品 | 定义购买、部分满足/缺货策略、订单状态、验收标准 | 明确实际需求、成交量、缺货量及异常规则 |
-| 研发 | TypeScript + SQLite API、库存扣减事务、库存流水、幂等 | 重复订单不重复扣减；事务失败无部分写入 |
-| 测试 | 独立测试预期、单模块/接口/全链路用例、数据校验 | 库存不为负；流水与余额一致；world_id 隔离 |
-| 运维 | 本地 Compose 或等价部署、健康检查、冒烟和回滚演练 | 可重复部署，失败可识别并恢复 |
+下一步以 `inventory-core` 的一个独立需求验证本架构；完成后再扩展至 `inventory-simulation`，并通过技术博客沉淀实际重构过程。所有企业专用工具、知识及数据应与个人开源项目隔离。
 
-验收后将库存项目的业务经验沉淀到项目知识库，将可通用的方法沉淀到角色 Skill，再以 inventory-simulation 的跨系统调用验证复用性。
+## 14. DSH 官方参考与实施约束
 
-## 11. 参考与待确认事项
+以下为设计所依据的公开官方文档，查阅日期：2026-11-30。具体接口以目标环境的 DSH 发行版本及随版本提供的文档为准。
 
-- Native Engineer [README / 项目仓库](https://github.com/gen-native-engineer/native-engineer)。
-- DeepSeek Harness [官方项目](https://github.com/deepseek-ai/deepseek-harness)及其 [`dsh-doc` 官方技能文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/SKILL.md)：实际插件、MCP、preset、配置及扩展点以目标版本文档与源码为准。
-- 待确认：目标 DSH 版本、bundle 拆分方式、角色与工作流扩展接口、Codex 插件组件兼容范围、工具审批的强制执行机制、Web UI 扩展能力。
-- 本文为设计规划，未安装插件、未执行 DSH/Codex 兼容性实验、未提交 GitHub。所有清单均待开发与验收。
+[1] [DSH Architecture](https://deepseek-harness.github.io/deepseek-harness/en/reference/) — Bundle、Profile、Preset 与 Cordis 组合。
+
+[2] [Package and install a plugin](https://deepseek-harness.github.io/deepseek-harness/en/develop/basic/publish) — 安装与配置层。
+
+[3] [Extension cookbook](https://deepseek-harness.github.io/deepseek-harness/en/reference/cookbook/extension-cookbook) — 工具、权限、事件与扩展机制。
+
+[4] [Subagents](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/subagent) — Provider、执行句柄与能力边界。
+
+[5] [Workflow](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/workflow) — 工作流服务与执行契约。
+
+[6] [Skills](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/skills) — Skill 发现、作用域与加载。
+
+[7] [Persistent Harness plugins](https://deepseek-harness.github.io/deepseek-harness/en/develop/practice/dynamic-cordis) — MCP 接入与插件配置。
+
+[8] [Permission presets](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/permission-presets) — 沙箱和审批策略。
+
+[9] [Web Client Slots](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/slots) / [Client Resources](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/client-resources) — UI 扩展与状态订阅。
+
+[10] [官方 dsh-doc Skill](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/SKILL.md) — 安装版本文档、模板及扩展开发指引。
+
+本文件描述目标设计，不代表功能已实现、已安装或已经通过测试。
