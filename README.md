@@ -6,7 +6,7 @@
 
 面向 AI 时代的产研测运一体化工程实践平台
 
-![Status](https://img.shields.io/badge/Status-Design%20%26%20Planning-orange?style=flat-square)
+![Status](https://img.shields.io/badge/DSH%20Plugin-v0.1.0-teal?style=flat-square)
 ![Architecture](https://img.shields.io/badge/Architecture-Agent--Native-6366F1?style=flat-square)
 ![Runtime](https://img.shields.io/badge/Runtime-DSH%20%7C%20Codex-334155?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-LangChain-16866A?style=flat-square)
@@ -28,7 +28,7 @@ Native Engineer 是一个探索 **AI Native Software Engineering（AI 原生软�
 
 > 从执行任务，到定义问题、组织 AI、验证结果并对交付负责。
 
-**项目状态：** 当前处于架构设计与技术验证阶段。以下架构和功能均为建设规划，尚未提供可安装运行的版本。
+**项目状态** · DSH 插件首版 v0.1.0 已实现团队与岗位预设、工程门禁、执行证据和需求看板。安装、使用和验证方式见 [首版使用说明](plugins/native-engineer/docs/DETAIL.md)。
 
 ## 核心能力
 

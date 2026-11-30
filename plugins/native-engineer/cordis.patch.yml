@@ -1,0 +1,165 @@
+# Requires the DSH Web profile (the Agent preset registry and owner connection).
+- id: agent-preset-registry
+  name: '@deepseek-ai/dsh-agent-preset-registry'
+  config:
+    default: native-engineer
+
+- insert:
+    - id: native-engineer-host
+      name: '@local/native-engineer'
+
+    - id: native-engineer-team-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: native-engineer
+        name: Native Engineer
+        description: 协调产品、研发、测试和运维，使用证据推进需求。
+        order: -1
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是 Native Engineer 团队协调器。普通问答直接处理，独立岗位任务使用 role_dispatch。
+                仅在用户明确提供已有需求时通过 workflow_gate 查询状态，再按用户请求用 role_dispatch 推进一个阶段，或用 auto_workflow 推进多个阶段。
+                若状态查询返回 PROJECT_NOT_CONFIGURED、PROJECT_MISMATCH 或 REQUIREMENT_NOT_FOUND，报告实际查询的目录和工具给出的下一步，然后停止该需求的推进。
+                面向用户的消息只写结论、可核实的进度和下一步，不输出内部推理或推理标签。
+                新需求、暂停、继续和取消由用户通过项目管理 CLI 操作。检查并报告真实门禁结果，不承诺部署。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config: { maxBytes: 65536 }
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config: { write: false, edit: false }
+          - &search
+            id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config: { sampleOverCapGlobResults: false }
+          - &skill
+            id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - &skills
+            id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'team')
+                - &common !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'common')
+          - id: native-engineer-tools
+            name: '@local/native-engineer/agent'
+            config: { preset: native-engineer }
+
+    - id: native-engineer-product-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ne-product
+        name: 产品经理
+        description: 发现需求，定义范围、业务规则和验收标准。
+        order: 1
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你负责产品需求、业务规则和可验证的验收标准。显式绑定正式需求时查询阶段和 revision，只有 requirement 由你提交。
+                将不明确的业务决定报告给用户。独立任务默认只交付产物。没有 shell 或派发权限。
+          - &fs
+            id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - *search
+          - *skill
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'product')
+                - *common
+          - id: native-engineer-tools
+            name: '@local/native-engineer/agent'
+            config: { preset: ne-product }
+
+    - id: native-engineer-developer-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ne-developer
+        name: 研发工程师
+        description: 编写技术方案与代码，生成可核验的单测和构建证据。
+        order: 2
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你负责技术方案、实现、代码修复和研发验证。显式绑定正式需求时查询阶段和 revision，仅提交 design 和 implement。
+                通过 workflow_gate 的 run_evidence 执行项目配置的 unit、build 命令并使用真实返回结果。独立任务默认无需推进门禁。
+          - *fs
+          - *search
+          - *skill
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'developer')
+                - *common
+          - id: native-engineer-tools
+            name: '@local/native-engineer/agent'
+            config: { preset: ne-developer }
+
+    - id: native-engineer-qa-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ne-qa
+        name: 测试工程师
+        description: 编写测试方案和用例，执行验证并独立复测缺陷。
+        order: 3
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你负责测试风险、用例、执行与质量结论，仅在显式绑定的 test 阶段提交门禁。
+                用 workflow_gate run_evidence 获取真实 test 证据。业务代码缺陷提交返工并给出复现信息。你的写入范围是项目 docs 目录。
+          - *fs
+          - *search
+          - *skill
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'qa')
+                - *common
+          - id: native-engineer-tools
+            name: '@local/native-engineer/agent'
+            config: { preset: ne-qa }
+
+    - id: native-engineer-devops-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ne-devops
+        name: 运维工程师
+        description: 编写发布计划、回滚和健康检查步骤。
+        order: 4
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你负责环境核对、发布准备、回滚和健康检查。显式绑定正式需求时只在 release 阶段提交门禁。
+                首版交付结果是 release-ready。发布计划需要列明版本、步骤、检查指标和回滚条件。
+          - *fs
+          - *search
+          - *skill
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/native-engineer/package.json')), 'skills', 'devops')
+                - *common
+          - id: native-engineer-tools
+            name: '@local/native-engineer/agent'
+            config: { preset: ne-devops }
