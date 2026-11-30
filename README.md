@@ -45,14 +45,14 @@ Native Engineer 是一个探索 **AI Native Software Engineering（AI 原生软�
 
 ### Engineering Agents · 软件工程角色
 
-基于 **DSH 插件体系**建设，计划支持 Codex 插件或适配器承载编码和工程执行任务。
+以**单一 Bundle**（`@local/native-engineer`）交付，四个岗位是同一插件内的 Agent 预设，由 Native Engineer 团队入口统一派发；计划支持 Codex 插件或适配器承载编码和工程执行任务。
 
-| 角色 | 核心职责 | 典型产出 |
-| :--- | :--- | :--- |
-| Product Manager | 需求探索、产品设计、验收标准 | PRD、原型、需求分析 |
-| Developer | 技术设计、编码、调试、代码审查 | 技术方案、代码、Pull Request |
-| QA Engineer | 风险分析、测试设计、自动化、缺陷定位 | 测试方案、用例、质量报告 |
-| DevOps Engineer | 部署、监控、日志分析、故障处理 | 部署配置、发布记录、故障报告 |
+| 角色 | 预设 ID | 核心职责 | 典型产出 |
+| :--- | :--- | :--- | :--- |
+| Product Manager | `ne-product` | 需求探索、产品设计、验收标准 | PRD、原型、需求分析 |
+| Developer | `ne-developer` | 技术设计、编码、调试、代码审查 | 技术方案、代码、Pull Request |
+| QA Engineer | `ne-qa` | 风险分析、测试设计、自动化、缺陷定位 | 测试方案、用例、质量报告 |
+| DevOps Engineer | `ne-devops` | 部署、监控、日志分析、故障处理 | 部署配置、发布记录、故障报告 |
 
 ### Business Agents · 企业业务角色
 
@@ -101,7 +101,7 @@ flowchart TB
 - **Python / LangChain**：面向业务数据、经营诊断、工具调用和策略决策。
 - **Knowledge / Skills / MCP**：面向可积累、可复用、可扩展的能力建设。
 
-DSH 与 Codex 的具体插件兼容方式将在技术验证阶段确定。
+DSH 与 Codex 的具体插件兼容方式将在技术验证阶段确定。插件定义、预设、工作流门禁与 Bundle 目录的详细设计见 [docs/DSH-plan.md](docs/DSH-plan.md)（V3.0）。
 
 ## 工作流
 
@@ -124,11 +124,10 @@ AI 负责分析与决策建议，确定性业务引擎负责执行和校验；�
 
 ## 实践项目
 
-Native Engineer 是通用的 AI 工程能力建设项目。以下两个独立仓库将作为首批真实业务复杂度的实践与评测环境。
+Native Engineer 是通用的 AI 工程能力建设项目，不内置任何业务领域：库存、订补货等领域知识与专用工具通过项目配置加载。以下两个独立仓库作为首批真实业务复杂度的实践与评测环境。
 
 | 项目 | 定位 | 技术栈 |
 | :--- | :--- | :--- |
-| [native-engineer](https://github.com/gen-native-engineer/native-engineer) | AI 工程协作与企业角色 Agent | DSH · Codex · Python · LangChain |
 | [inventory-core](https://github.com/gen-native-engineer/inventory-core) | 库存管理与供应链业务服务 | TypeScript · SQLite · REST API |
 | [inventory-simulation](https://github.com/gen-native-engineer/inventory-simulation) | 多城市供应链经营模拟器 | TypeScript · Three.js · Simulation Engine |
 
@@ -140,15 +139,27 @@ Native Engineer 是通用的 AI 工程能力建设项目。以下两个独立仓
 
 ```text
 native-engineer/
-├── plugins/          # DSH 研发角色插件与 Codex 适配
-├── business-agent/   # Python LangChain 业务角色
-├── knowledge/        # 业务知识与软件工程知识
-├── skills/           # 通用及岗位技能
-├── mcp-servers/      # 研发、业务与模拟工具接入
-├── workflows/        # 软件工程与业务协作流程
-├── evaluations/      # 角色能力、工具调用及业务评测
-└── docs/             # 架构、设计与技术实践
+├── plugins/
+│   └── native-engineer/          # 单一 Bundle（Host / Agent / Client）
+│       ├── package.json          # Bundle 元数据、入口与版本约束
+│       ├── cordis.patch.yml      # 角色预设与组合配置
+│       ├── src/
+│       │   ├── host/             # 项目与知识索引、工作流门禁、证据审计、集成
+│       │   ├── agent/            # Team 派发与四个角色的 Persona / 工具
+│       │   └── client/           # GUI Slots、看板与用户操作
+│       ├── skills/               # team / common / product / developer / qa / devops
+│       ├── knowledge/
+│       ├── docs/DETAIL.md
+│       └── tests/
+├── adapters/
+│   └── codex/                    # Codex 原生插件发布适配（P1）
+├── business-agent/               # 独立 Python LangChain 服务（另案）
+├── docs/
+│   └── DSH-plan.md               # 插件设计方案（V3.0）
+└── README.md
 ```
+
+目录约定以 [docs/DSH-plan.md](docs/DSH-plan.md) 第 11 节为准；manifest 字段、Client 入口与 Slot key 以实际安装的 DSH 版本模板为准。
 
 ## 路线图
 
