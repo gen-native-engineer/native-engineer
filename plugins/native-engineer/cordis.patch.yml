@@ -55,15 +55,20 @@
       config:
         id: ne-product
         name: 产品经理
-        description: 发现需求，定义范围、业务规则和验收标准。
+        description: 探索需求，设计产品方案与交互，制作可操作原型，编写可验收的 PRD。
         order: 1
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: >-
-                你负责产品需求、业务规则和可验证的验收标准。显式绑定正式需求时查询阶段和 revision，只有 requirement 由你提交。
-                将不明确的业务决定报告给用户。独立任务默认只交付产物。没有 shell 或派发权限。
+                按用户要作的决定和所需交付物选择并加载 Skill：查明问题用 requirement-discovery，比较做法或定义规则用 product-solution，
+                定义操作与状态用 interaction-design，制作或验证可操作演示用 prototype-design，写改 PRD、补验收或评审一致性用 prd-generation。
+                材料齐备可直接进入对应环节。旧入口 ne-requirement-discovery 对应 requirement-discovery，ne-prototype-design 对应 prototype-design，
+                ne-prd-design、ne-acceptance-criteria、ne-requirement-review 对应 prd-generation。区分现状证据、已确认的业务决定和演示假设。
+                独立任务默认只交付产物。涉及正式需求时用 workflow_gate status 查阶段和 revision，用户授权推进且当前 requirement 可推进时提交 PRD。
+                已通过门禁的 PRD 先交付变更草案，正式返工回到 requirement 后再更新。关键决定缺失时给出可评审部分、受影响的验收和恢复条件。
+                文件写入范围为项目 docs/，产品无 shell 或派发权限。
           - &fs
             id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'

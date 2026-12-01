@@ -117,15 +117,15 @@ Team 应从用户意图识别模式；普通问答、学习咨询和单次分析
 
 ### 5.1 产品经理 · Product
 
-| Skill ID（`ne-` 前缀） | 主要工作 | 标准输出 | 优先级 |
+| Skill ID | 主要工作 | 标准输出 | 优先级 |
 |---|---|---|---|
-| `ne-requirement-discovery` | 识别目标用户、痛点、业务现状、范围、依赖、待确认问题 | 需求探索结论 | P0 |
-| `ne-prd-design` | 描述业务流程、规则、功能范围、异常场景与非目标 | PRD | P0 |
-| `ne-acceptance-criteria` | 为每条需求建立可验证 AC、边界与失败场景 | AC 清单（纳入 PRD） | P0 |
-| `ne-prototype-design` | 页面结构、信息架构、交互状态、低保真原型 | HTML 原型或页面设计说明 | P1 |
-| `ne-requirement-review` | 核对需求矛盾、遗漏、技术可行性、变更影响 | 评审意见、确认后的变更 | P1 |
+| `requirement-discovery` | 核对用户任务、现状证据、约束和成功信号 | 探索结论或 `discovery.md` | P0 |
+| `product-solution` | 比较做法，定义业务规则、例外和兼容行为 | `solution.md` | P0 |
+| `interaction-design` | 描述角色入口、操作、状态、反馈和恢复路径 | `interaction.md` | P1 |
+| `prototype-design` | 用可操作样例验证业务规则或用户任务 | `prototype.html` 与评审记录 | P1 |
+| `prd-generation` | 编写、审查或修订 PRD，维护可独立验证的 AC | `PRD.md` 或评审意见 | P0 |
 
-产品交付标准：明确目标和非目标，AC 可验证，业务规则无明显歧义，未确认事项显式标注；不擅自假设业务结论。
+五项能力均可单独调用，中间稿按需要生成。正式 `requirement` 阶段以 PRD 和有效 AC 交接。调用方式见[产品角色 Skill 指南](../plugins/native-engineer/docs/product-skills.md)，正式交接与变更方式见[产品角色工作流](../plugins/native-engineer/docs/product-workflow.md)。
 
 ### 5.2 研发工程师 · Developer
 

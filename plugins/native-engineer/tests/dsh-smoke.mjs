@@ -97,12 +97,15 @@ try {
     const handle = await ctx.agents.create({ sessionId, meta: { cwd: project, agentPreset: id }, agentOptions: { provider: 'ne-fixture', model: 'fixture' }, setup: async agentCtx => { await ctx.agentPresets.mount(agentCtx, id); } });
     try {
       const toolNames = ctx.tools.schemas(handle.agent).map((t) => t.name);
-      const skills = (await ctx.skills.list({ scope: handle.agent, cwd: project })).map((s) => s.name).filter((s) => s.startsWith('ne-'));
+      const skills = (await ctx.skills.list({ scope: handle.agent, cwd: project })).map((skill) => skill.name);
       console.log(id, toolNames, skills);
       assert(toolNames.includes('workflow_gate'));
       assert.equal(toolNames.includes('role_dispatch'), id === 'native-engineer');
       assert.equal(toolNames.includes('bash'), false);
       assert.equal(skills.includes('ne-pipeline'), id === 'native-engineer');
+      for (const name of ['requirement-discovery', 'product-solution', 'interaction-design', 'prototype-design', 'prd-generation']) {
+        assert.equal(skills.includes(name), id === 'ne-product', `${id}: ${name}`);
+      }
       const persisted = await fetch(`${path}?sessionId=${sessionId}`, { headers: { cookie } });
       assert.equal(persisted.status, 200);
       assert.equal((await persisted.json()).requirements[0].requirementId, 'REQ-1');

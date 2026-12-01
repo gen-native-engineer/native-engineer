@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会议时段检查</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.6 system-ui, -apple-system, sans-serif; color: #1c3040; background: #f1f5f7; }
+  * { box-sizing: border-box; }
+  body { max-width: 54rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.6rem); }
+  h2 { margin: 0 0 .65rem; font-size: 1.15rem; }
+  p { margin: .4rem 0; }
+  .panel { margin: 1rem 0; padding: 1.2rem; border: 1px solid #cdd9df; background: white; border-radius: .5rem; }
+  .meeting { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; padding: .45rem 0; border-bottom: 1px solid #e3e9ec; }
+  .meeting:last-child { border: 0; }
+  .time { font-variant-numeric: tabular-nums; }
+  .fields, .actions { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin: .8rem 0; }
+  label { display: grid; gap: .2rem; }
+  button, input { border: 1px solid #667d8b; border-radius: .32rem; padding: .45rem .75rem; font: inherit; }
+  input { color: inherit; background: white; }
+  button { cursor: pointer; background: #f0f5f7; color: #214356; }
+  button[type=submit] { color: white; background: #185777; }
+  :focus-visible { outline: 3px solid #09699f; outline-offset: 2px; }
+  input[aria-invalid=true] { border-color: #9d301b; }
+  #error { color: #922a1d; }
+  #summary { font-size: 1.1rem; font-weight: 650; }
+  #details { padding-left: 1.4rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>会议时段检查</h1>
+  <p>选择同一天的开始和结束时间，检查它与已有日程是否重叠。这是离线预览，不会创建会议。</p>
+  <section class="panel" aria-labelledby="agenda-title">
+    <h2 id="agenda-title">已有日程</h2>
+    <div id="agenda"></div>
+  </section>
+  <form class="panel" id="controls" novalidate>
+    <h2>拟定时段</h2>
+    <div class="fields">
+      <label>开始时间<input type="time" id="start" step="60" value="10:00" required aria-describedby="error"></label>
+      <label>结束时间<input type="time" id="end" step="60" value="10:30" required aria-describedby="error"></label>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit">检查时段</button>
+      <button type="button" id="reset">恢复初始时段</button>
+    </div>
+  </form>
+  <section class="panel" aria-labelledby="result-title">
+    <h2 id="result-title">检查结果</h2>
+    <div role="status" aria-live="polite" aria-atomic="true">
+      <p id="summary"></p>
+      <p id="notice"></p>
+    </div>
+    <ul id="details"></ul>
+  </section>
+  <details>
+    <summary>试用边界样例</summary>
+    <p>会议结束的那一分钟可以开始下一场。点击样例会载入时段并立即检查。</p>
+    <div class="actions">
+      <button type="button" data-start="09:59" data-end="10:30">提前 1 分钟开始</button>
+      <button type="button" data-start="09:45" data-end="10:45">跨越两场会议</button>
+    </div>
+  </details>
+</main>
+<script>
+'use strict';
+
+const agenda = [
+  { title: '项目同步', start: '09:00', end: '10:00' },
+  { title: '设计评审', start: '10:30', end: '11:00' }
+];
+const byId = id => document.getElementById(id);
+const startField = byId('start');
+const endField = byId('end');
+const error = byId('error');
+const notice = byId('notice');
+
+function displayAgenda() {
+  for (const meeting of agenda) {
+    const row = document.createElement('div');
+    row.className = 'meeting';
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = meeting.start + '–' + meeting.end;
+    const title = document.createElement('span');
+    title.textContent = meeting.title;
+    row.append(time, title);
+    byId('agenda').append(row);
+  }
+}
+
+function clearError() {
+  error.hidden = true;
+  error.textContent = '';
+  startField.removeAttribute('aria-invalid');
+  endField.removeAttribute('aria-invalid');
+}
+
+function showError(field, message) {
+  error.textContent = message;
+  error.hidden = false;
+  field.setAttribute('aria-invalid', 'true');
+  field.focus();
+  notice.textContent = '本次未检查，以上结果对应上一次有效时段。';
+}
+
+function validMinute(value) {
+  return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value);
+}
+
+function checkSlot() {
+  clearError();
+  const start = startField.value;
+  const end = endField.value;
+  if (!validMinute(start)) return showError(startField, '请填写开始时间，精确到分钟。');
+  if (!validMinute(end)) return showError(endField, '请填写结束时间，精确到分钟。');
+  if (end <= start) return showError(endField, '结束时间必须晚于同一天的开始时间。');
+
+  // The fixed-width HH:MM strings share one day and sort chronologically.
+  const conflicts = agenda.filter(meeting => start < meeting.end && meeting.start < end);
+  const range = start + '–' + end;
+  byId('summary').textContent = range + (conflicts.length ? ' · 与 ' + conflicts.length + ' 场会议冲突' : ' · 时段可用');
+  const items = conflicts.map(meeting => {
+    const item = document.createElement('li');
+    const overlapStart = start > meeting.start ? start : meeting.start;
+    const overlapEnd = end < meeting.end ? end : meeting.end;
+    item.textContent = meeting.title + ' · 重叠 ' + overlapStart + '–' + overlapEnd;
+    return item;
+  });
+  byId('details').replaceChildren(...items);
+  notice.textContent = conflicts.length ? '调整拟定时段后可再次检查。' : '该时段与已有日程没有重叠。';
+}
+
+function loadSlot(start, end) {
+  startField.value = start;
+  endField.value = end;
+  checkSlot();
+}
+
+byId('controls').addEventListener('submit', event => {
+  event.preventDefault();
+  checkSlot();
+});
+byId('controls').addEventListener('input', () => {
+  clearError();
+  notice.textContent = '时间已修改，以上仍是上一次检查的结果。';
+});
+document.querySelectorAll('[data-start]').forEach(button => {
+  button.addEventListener('click', () => loadSlot(button.dataset.start, button.dataset.end));
+});
+byId('reset').addEventListener('click', () => {
+  loadSlot('10:00', '10:30');
+  document.querySelector('details').open = false;
+  startField.focus();
+});
+displayAgenda();
+checkSlot();
+</script>
+</body>
+</html>

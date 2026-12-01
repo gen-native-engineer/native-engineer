@@ -60,6 +60,8 @@ node plugins/native-engineer/src/cli.mjs create REQ-1 --title '示例需求' --p
 - Stage：`把 REQ-1 当前阶段派给责任角色。` 单次派发只提交当前阶段。
 - Pipeline：`把 REQ-1 推进到发布准备，最多派发 5 轮。` 每轮重新检查实际状态。默认 3 轮，最多 6 轮。遇到门禁、返工、阻塞、暂停、子任务失败或无进展时停止。
 
+产品岗位的入口、交付和正式变更流程见[产品角色工作流](product-workflow.md)。
+
 打开会话右侧栏，在面板导航中选 **Native Engineer**，查看阶段、revision、阻塞原因、产物和岗位会话。可用 **Refresh** 重新加载当前会话关联的项目状态。首次使用可点击右侧栏标签区的 **+** 打开面板导航。
 
 ### 阶段产物
